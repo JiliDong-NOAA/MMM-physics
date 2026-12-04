@@ -146,7 +146,7 @@
 !!
 !     level 1 subroutine 'cu_ntiedkte_run'
       subroutine cu_ntiedtke_run(pu,pv,pt,pqv,pqc,pqi,pqvf,ptf,poz,pzz,pomg, &
-     &         pap,paph,evap,hfx,zprecc,lndj,lq,km,km1,dt,dx,errmsg,errflg)
+     &         pap,paph,evap,hfx,zprecc,lndj,lq,km,km1,ntiedtke_scale_aware,dt,dx,errmsg,errflg)
 !=================================================================================================================
 !     this is the interface between the model and the mass flux convection module
 !     m.tiedtke      e.c.m.w.f.      1989
@@ -188,6 +188,7 @@
 !--- input arguments:
       integer,intent(in):: lq,km,km1
       integer,intent(in),dimension(:):: lndj
+      integer,intent(in):: ntiedtke_scale_aware
 
       real(kind=kind_phys),intent(in):: dt
       real(kind=kind_phys),intent(in),dimension(:):: dx
@@ -212,6 +213,13 @@
       real(kind=kind_phys):: ztmst,fliq,fice,ztc,zalf,tt
       real(kind=kind_phys):: ztpp1,zew,zqs,zcor
       real(kind=kind_phys):: dxref
+!     Diagnostic scale-awareness experiment selector:
+!       0 = no scale adjustment (deep=1, shallow=1)
+!       1 = deep adjustment only
+!       2 = shallow adjustment only
+!       3 = original adjustments for both (baseline, dxref=15 km)
+!       4 = both adjustments with dxref=9 km (Wei Wang test)
+!     Change this parameter and rebuild for each experiment.
 
       real(kind=kind_phys),dimension(lq):: pqhfl,prsfc,pssfc,phhfl,zrain
       real(kind=kind_phys),dimension(lq):: scale_fac,scale_fac2
@@ -227,15 +235,22 @@
 !
 !  set scale-dependency factor when dx is < 15 km
 !
-      dxref = 15000.
+      dxref = 15000._kind_phys
+      if (ntiedtke_scale_aware == 4) dxref = 9000._kind_phys
       do j=1,lq
-      if (dx(j).lt.dxref) then
-          scale_fac(j) = (1.06133+log(dxref/dx(j)))**3
-          scale_fac2(j) = scale_fac(j)**0.5
-      else
-          scale_fac(j) = 1.+1.33e-5*dx(j)
-          scale_fac2(j) = 1.
-      end if
+        if (dx(j) < dxref) then
+          scale_fac(j)  = (1.06133_kind_phys + log(dxref/dx(j)))**3
+          scale_fac2(j) = sqrt(scale_fac(j))
+        else
+          scale_fac(j)  = 1._kind_phys + 1.33e-5_kind_phys*dx(j)
+          scale_fac2(j) = 1._kind_phys
+        end if
+
+!       Deep closure uses scale_fac; shallow closure uses scale_fac2.
+        if (ntiedtke_scale_aware == 0 .or. ntiedtke_scale_aware == 2) &
+          scale_fac(j) = 1._kind_phys
+        if (ntiedtke_scale_aware == 0 .or. ntiedtke_scale_aware == 1) &
+          scale_fac2(j) = 1._kind_phys
       end do
 !
 !  masv flux diagnostics.
@@ -3591,4 +3606,3 @@
 !=================================================================================================================
  end module cu_ntiedtke
 !=================================================================================================================
-
